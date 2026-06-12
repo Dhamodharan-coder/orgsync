@@ -1,0 +1,334 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Multi-tenancy ───────────────────────────────────────────────────────────
+
+model Organization {
+  id                String               @id @default(cuid())
+  name              String
+  slug              String               @unique
+  logoUrl           String?
+  microsoftTenantId String?
+  plan              String               @default("free")
+  createdAt         DateTime             @default(now())
+
+  members       OrganizationMember[]
+  groups        Group[]
+  sprintBoards  SprintBoard[]
+  taskBoards    TaskBoard[]
+  notifications Notification[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id       String      @id @default(cuid())
+  orgId    String
+  userId   String
+  role     OrgRole     @default(MEMBER)
+  joinedAt DateTime    @default(now())
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@map("organization_members")
+}
+
+enum OrgRole {
+  MANAGER
+  TL
+  MEMBER
+}
+
+// ─── Users ───────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  avatarUrl    String?
+  microsoftId  String?  @unique
+  passwordHash String?
+  createdAt    DateTime @default(now())
+
+  orgs          OrganizationMember[]
+  groupMembers  GroupMember[]
+  sentMessages  GroupMessage[]
+  assignedBugs  BugTask[]
+  assignedTasks Task[]
+  notifications Notification[]
+  accounts      Account[]
+  sessions      Session[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ─── Groups ──────────────────────────────────────────────────────────────────
+
+model Group {
+  id              String   @id @default(cuid())
+  orgId           String
+  name            String
+  description     String?
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+  org          Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  members      GroupMember[]
+  repos        GroupRepo[]
+  messages     GroupMessage[]
+  sprintBoards SprintBoard[]
+  taskBoards   TaskBoard[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  id      String    @id @default(cuid())
+  groupId String
+  userId  String
+  role    GroupRole @default(MEMBER)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@map("group_members")
+}
+
+enum GroupRole {
+  LEAD
+  MEMBER
+}
+
+model GroupRepo {
+  id              String   @id @default(cuid())
+  groupId         String
+  name            String
+  url             String
+  branches        Json     @default("[]")
+  backendCommands Json     @default("[]")
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@map("group_repos")
+}
+
+model GroupMessage {
+  id               String   @id @default(cuid())
+  groupId          String
+  senderId         String
+  content          String
+  mentionedUserIds Json     @default("[]")
+  createdAt        DateTime @default(now())
+
+  group  Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sender User  @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@map("group_messages")
+}
+
+// ─── Sprint Bug Tracker ───────────────────────────────────────────────────────
+
+model SprintBoard {
+  id           String    @id @default(cuid())
+  orgId        String
+  groupId      String?
+  sprintName   String
+  sprintNumber Int
+  startDate    DateTime?
+  endDate      DateTime?
+  createdAt    DateTime  @default(now())
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  group Group?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  bugs  BugTask[]
+
+  @@map("sprint_boards")
+}
+
+model BugTask {
+  id                String    @id @default(cuid())
+  sprintBoardId     String
+  assignedUserId    String?
+  bugId             String
+  branchName        String?
+  status            BugStatus @default(YET_TO_START)
+  repositories      Json      @default("[]")
+  migrationCommands String?
+  testCases         String?
+  purgeBranch       Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sprintBoard  SprintBoard @relation(fields: [sprintBoardId], references: [id], onDelete: Cascade)
+  assignedUser User?       @relation(fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  @@map("bug_tasks")
+}
+
+enum BugStatus {
+  YET_TO_START
+  IN_PROGRESS
+  DEPLOYED_TO_DEV
+  DEPLOYED_TO_TEST
+  DEPLOYED_TO_STAGE
+  DEPLOYED_TO_PROD
+  HOLD
+  COMPLETED
+}
+
+// ─── Task Breakdown Tracker ───────────────────────────────────────────────────
+
+model TaskBoard {
+  id          String   @id @default(cuid())
+  orgId       String
+  groupId     String?
+  featureName String
+  createdAt   DateTime @default(now())
+
+  org        Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  group      Group?          @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  tasks      Task[]
+  doubts     TaskDoubt[]
+  milestones TaskMilestone[]
+  migrations TaskMigration[]
+
+  @@map("task_boards")
+}
+
+model Task {
+  id                 String     @id @default(cuid())
+  taskBoardId        String
+  feature            String?
+  phase              String?
+  taskId             String?
+  subTask            String?
+  acceptanceCriteria String?
+  eta                DateTime?
+  comments           String?
+  status             TaskStatus @default(NOT_STARTED)
+  assignedUserId     String?
+  etd                DateTime?
+  atd                DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  taskBoard    TaskBoard @relation(fields: [taskBoardId], references: [id], onDelete: Cascade)
+  assignedUser User?     @relation(fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  @@map("tasks")
+}
+
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  HOLD
+}
+
+model TaskDoubt {
+  id          String    @id @default(cuid())
+  taskBoardId String
+  sNo         Int
+  doubt       String
+  answer      String?
+  createdAt   DateTime  @default(now())
+
+  taskBoard TaskBoard @relation(fields: [taskBoardId], references: [id], onDelete: Cascade)
+
+  @@map("task_doubts")
+}
+
+model TaskMilestone {
+  id          String    @id @default(cuid())
+  taskBoardId String
+  date        DateTime?
+  milestone   String
+  status      String?
+  comments    String?
+
+  taskBoard TaskBoard @relation(fields: [taskBoardId], references: [id], onDelete: Cascade)
+
+  @@map("task_milestones")
+}
+
+model TaskMigration {
+  id          String   @id @default(cuid())
+  taskBoardId String
+  tableName   String
+  description String?
+  schema      Json     @default("[]")
+  createdAt   DateTime @default(now())
+
+  taskBoard TaskBoard @relation(fields: [taskBoardId], references: [id], onDelete: Cascade)
+
+  @@map("task_migrations")
+}
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+model Notification {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String
+  type       String
+  content    String
+  entityType String?
+  entityId   String?
+  read       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
