@@ -65,6 +65,12 @@ export default function InvitePage() {
       const res = await fetch(`/api/invites/${token}`, { method: "POST" });
       const data = await res.json();
       if (res.ok) {
+        // Set this org as the active org so the layout opens it directly
+        await fetch("/api/orgs/switch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orgId: data.orgId }),
+        });
         setState({ status: "accepted", orgSlug: data.orgSlug });
         router.push("/dashboard");
       } else {

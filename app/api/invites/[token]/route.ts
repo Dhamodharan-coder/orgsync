@@ -78,23 +78,26 @@ export async function POST(request: Request, { params }: Params) {
     where: { orgId_userId: { orgId: invite.orgId, userId: session.user.id } },
   });
 
-  if (existingMember) {
-    await db.invite.update({
-      where: { token },
-      data: { usedAt: new Date() },
-    });
-    return NextResponse.json({ orgId: invite.orgId, orgSlug: invite.org.slug });
-  }
-
   await db.$transaction([
-    db.organizationMember.create({
-      data: {
-        orgId: invite.orgId,
-        userId: session.user.id,
-        role: invite.role,
-        ...(invite.departmentId ? { departmentId: invite.departmentId } : {}),
-      },
-    }),
+    existingMember
+      ? // Reactivate soft-deleted membership (or update role if already active)
+        db.organizationMember.update({
+          where: { orgId_userId: { orgId: invite.orgId, userId: session.user.id } },
+          data: {
+            isActive: true,
+            leftAt: null,
+            role: invite.role,
+            ...(invite.departmentId ? { departmentId: invite.departmentId } : {}),
+          },
+        })
+      : db.organizationMember.create({
+          data: {
+            orgId: invite.orgId,
+            userId: session.user.id,
+            role: invite.role,
+            ...(invite.departmentId ? { departmentId: invite.departmentId } : {}),
+          },
+        }),
     db.invite.update({
       where: { token },
       data: { usedAt: new Date() },

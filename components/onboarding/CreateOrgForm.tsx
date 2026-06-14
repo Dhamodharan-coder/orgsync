@@ -35,6 +35,12 @@ export function CreateOrgForm() {
         setError(data.error ?? "Failed to create organization");
         return;
       }
+      // Set the new org as active so the layout opens it directly
+      await fetch("/api/orgs/switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId: data.id }),
+      });
       router.push("/dashboard");
       router.refresh();
     } catch {

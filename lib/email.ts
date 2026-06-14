@@ -1,32 +1,103 @@
 import nodemailer from "nodemailer";
 import { prisma } from "@/lib/prisma";
 
-async function getTransporter(orgId?: string) {
+type SmtpConfig = {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  from: string;
+};
+
+function getSystemSmtpConfig(): SmtpConfig {
+  const provider = (process.env.EMAIL_PROVIDER ?? "smtp").toLowerCase();
+
+  switch (provider) {
+    case "gmail":
+      return {
+        host: "smtp.gmail.com",
+        port: 587,
+        secure: false,
+        user: process.env.GMAIL_USER ?? "",
+        pass: process.env.GMAIL_APP_PASSWORD ?? "",
+        from: process.env.GMAIL_USER ?? "noreply@orgsync.app",
+      };
+
+    case "outlook":
+      return {
+        host: "smtp.office365.com",
+        port: 587,
+        secure: false,
+        user: process.env.OUTLOOK_USER ?? "",
+        pass: process.env.OUTLOOK_PASSWORD ?? "",
+        from: process.env.OUTLOOK_USER ?? "noreply@orgsync.app",
+      };
+
+    case "sendgrid":
+      return {
+        host: "smtp.sendgrid.net",
+        port: 587,
+        secure: false,
+        user: process.env.SENDGRID_USER ?? "apikey",
+        pass: process.env.SENDGRID_API_KEY ?? "",
+        from: process.env.SMTP_FROM ?? "noreply@orgsync.app",
+      };
+
+    case "mailgun":
+      return {
+        host: `smtp.mailgun.org`,
+        port: 587,
+        secure: false,
+        user: process.env.MAILGUN_USER ?? "",
+        pass: process.env.MAILGUN_PASSWORD ?? "",
+        from: `noreply@${process.env.MAILGUN_DOMAIN ?? "orgsync.app"}`,
+      };
+
+    case "smtp":
+    default:
+      return {
+        host: process.env.SMTP_HOST ?? "",
+        port: Number(process.env.SMTP_PORT ?? 587),
+        secure: Number(process.env.SMTP_PORT ?? 587) === 465,
+        user: process.env.SMTP_USER ?? "",
+        pass: process.env.SMTP_PASS ?? "",
+        from: process.env.SMTP_FROM ?? "noreply@orgsync.app",
+      };
+  }
+}
+
+async function getTransporter(orgId?: string): Promise<{ transport: nodemailer.Transporter; from: string }> {
   if (orgId) {
     const org = await prisma.organization.findUnique({
       where: { id: orgId },
-      select: { smtpHost: true, smtpPort: true, smtpUser: true, smtpPass: true },
+      select: { smtpHost: true, smtpPort: true, smtpUser: true, smtpPass: true, smtpFrom: true },
     });
 
     if (org?.smtpHost && org?.smtpUser && org?.smtpPass) {
-      return nodemailer.createTransport({
-        host: org.smtpHost,
-        port: org.smtpPort ?? 587,
-        secure: (org.smtpPort ?? 587) === 465,
-        auth: { user: org.smtpUser, pass: org.smtpPass },
-      });
+      const port = org.smtpPort ?? 587;
+      return {
+        transport: nodemailer.createTransport({
+          host: org.smtpHost,
+          port,
+          secure: port === 465,
+          auth: { user: org.smtpUser, pass: org.smtpPass },
+        }),
+        from: org.smtpFrom ?? org.smtpUser,
+      };
     }
   }
 
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT ?? 587),
-    secure: Number(process.env.SMTP_PORT ?? 587) === 465,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
+  const cfg = getSystemSmtpConfig();
+  return {
+    transport: nodemailer.createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      auth: { user: cfg.user, pass: cfg.pass },
+    }),
+    from: cfg.from,
+  };
 }
 
 export async function sendEmail({
@@ -40,18 +111,8 @@ export async function sendEmail({
   html: string;
   orgId?: string;
 }) {
-  const transporter = await getTransporter(orgId);
-
-  let from = process.env.SMTP_USER ?? "noreply@orgsync.app";
-  if (orgId) {
-    const org = await prisma.organization.findUnique({
-      where: { id: orgId },
-      select: { smtpFrom: true },
-    });
-    if (org?.smtpFrom) from = org.smtpFrom;
-  }
-
-  await transporter.sendMail({ from, to, subject, html });
+  const { transport, from } = await getTransporter(orgId);
+  await transport.sendMail({ from, to, subject, html });
 }
 
 export async function sendInviteEmail({

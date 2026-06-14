@@ -26,17 +26,13 @@ export default async function MembersPage() {
     orderBy: { joinedAt: "asc" },
   });
 
-  if (!orgMember) {
-    return (
-      <div className="flex items-center justify-center h-64 text-gray-500">
-        You are not part of any organization.
-      </div>
-    );
-  }
+  if (!orgMember) redirect("/onboarding");
+
+  if (orgMember.role !== "OWNER") redirect("/dashboard");
 
   const { orgId, role: currentUserRole } = orgMember;
-  const isOwner = currentUserRole === "OWNER";
-  const isManager = currentUserRole === "MANAGER" || isOwner;
+  const isOwner = true;
+  const isManager = true;
 
   const [allMembers, departments, pendingInvites] = await Promise.all([
     prisma.organizationMember.findMany({

@@ -76,8 +76,11 @@ export async function POST(request: Request, { params }: Params) {
 
   const existingUser = await db.user.findUnique({ where: { email } });
   if (existingUser) {
-    const activeMember = await getCallerMember(orgId, existingUser.id);
-    if (activeMember) {
+    const existingMember = await db.organizationMember.findUnique({
+      where: { orgId_userId: { orgId, userId: existingUser.id } },
+    });
+    // Block only if actively a member — soft-deleted (isActive: false) can be re-invited
+    if (existingMember?.isActive) {
       return NextResponse.json({ error: "User is already a member" }, { status: 409 });
     }
   }

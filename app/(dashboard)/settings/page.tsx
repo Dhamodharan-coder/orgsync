@@ -15,21 +15,16 @@ export default async function SettingsPage() {
   if (!session?.user?.id) redirect("/login");
 
   const orgMember = await prisma.organizationMember.findFirst({
-    where: { userId: session.user.id },
+    where: { userId: session.user.id, isActive: true },
     include: { org: true },
     orderBy: { joinedAt: "asc" },
   });
 
-  if (!orgMember) {
-    return (
-      <div className="flex items-center justify-center h-64 text-gray-500">
-        You are not part of any organization.
-      </div>
-    );
-  }
+  if (!orgMember) redirect("/onboarding");
 
-  const { org, role } = orgMember;
-  const isManager = role === "MANAGER" || role === "OWNER";
+  if (orgMember.role !== "OWNER") redirect("/dashboard");
+
+  const { org } = orgMember;
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -42,8 +37,8 @@ export default async function SettingsPage() {
         <TabsList>
           <TabsTrigger value="org">Organization</TabsTrigger>
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
-          {isManager && <TabsTrigger value="smtp">SMTP</TabsTrigger>}
-          {isManager && <TabsTrigger value="danger">Danger Zone</TabsTrigger>}
+          {true && <TabsTrigger value="smtp">SMTP</TabsTrigger>}
+          {true && <TabsTrigger value="danger">Danger Zone</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="org">
@@ -52,9 +47,9 @@ export default async function SettingsPage() {
               orgId={org.id}
               orgName={org.name}
               logoUrl={org.logoUrl ?? ""}
-              canEdit={isManager}
+              canEdit={true}
             />
-            {org.microsoftTenantId && isManager && (
+            {org.microsoftTenantId && true && (
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">Azure AD Sync</CardTitle>
@@ -104,7 +99,7 @@ export default async function SettingsPage() {
           </div>
         </TabsContent>
 
-        {isManager && (
+        {true && (
           <TabsContent value="smtp">
             <SmtpSettingsForm
               orgId={org.id}
@@ -119,7 +114,7 @@ export default async function SettingsPage() {
           </TabsContent>
         )}
 
-        {isManager && (
+        {true && (
           <TabsContent value="danger">
             <DangerZone orgId={org.id} orgName={org.name} />
           </TabsContent>
