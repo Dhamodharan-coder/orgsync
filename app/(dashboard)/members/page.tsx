@@ -11,9 +11,10 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { AddMemberDialog } from "@/components/members/AddMemberDialog";
 import { RoleSelect } from "@/components/members/RoleSelect";
-import { RemoveMemberButton } from "@/components/members/RemoveMemberButton";
+import { InviteMemberDialog } from "@/components/members/InviteMemberDialog";
+import { MemberActionsCell } from "@/components/members/MemberActionsCell";
+import { PendingInvitesList } from "@/components/members/PendingInvitesList";
 
 export default async function MembersPage() {
   const session = await auth();
@@ -34,33 +35,51 @@ export default async function MembersPage() {
   }
 
   const { orgId, role: currentUserRole } = orgMember;
+  const isOwner = currentUserRole === "OWNER";
+  const isManager = currentUserRole === "MANAGER" || isOwner;
 
-  const members = await prisma.organizationMember.findMany({
-    where: { orgId },
-    include: { user: true },
-    orderBy: { joinedAt: "asc" },
-  });
+  const [allMembers, departments, pendingInvites] = await Promise.all([
+    prisma.organizationMember.findMany({
+      where: { orgId },
+      include: { user: true },
+      orderBy: { joinedAt: "asc" },
+    }),
+    prisma.department.findMany({
+      where: { orgId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+    isManager
+      ? prisma.invite.findMany({
+          where: { orgId, usedAt: null, expiresAt: { gt: new Date() } },
+          include: { invitedBy: { select: { id: true, name: true, email: true } } },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve([]),
+  ]);
 
-  const isManager = currentUserRole === "MANAGER";
+  const activeMembers = allMembers.filter((m) => m.isActive);
+  const formerMembers = allMembers.filter((m) => !m.isActive);
 
   const roleColors: Record<string, string> = {
+    OWNER: "bg-yellow-100 text-yellow-700",
     MANAGER: "bg-indigo-100 text-indigo-700",
     TL: "bg-purple-100 text-purple-700",
     MEMBER: "bg-gray-100 text-gray-700",
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Team Members</h1>
           <p className="mt-1 text-sm text-gray-500">
-            {members.length} member{members.length !== 1 ? "s" : ""} in{" "}
+            {activeMembers.length} active member{activeMembers.length !== 1 ? "s" : ""} in{" "}
             {orgMember.org.name}
           </p>
         </div>
         {isManager && (
-          <AddMemberDialog orgId={orgId} />
+          <InviteMemberDialog orgId={orgId} isOwner={isOwner} departments={departments} />
         )}
       </div>
 
@@ -77,7 +96,7 @@ export default async function MembersPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {members.map((m) => (
+            {activeMembers.map((m) => (
               <TableRow key={m.id}>
                 <TableCell>
                   <Avatar className="h-8 w-8">
@@ -87,17 +106,11 @@ export default async function MembersPage() {
                     </AvatarFallback>
                   </Avatar>
                 </TableCell>
-                <TableCell className="font-medium text-gray-900">
-                  {m.user.name ?? "—"}
-                </TableCell>
+                <TableCell className="font-medium text-gray-900">{m.user.name ?? "—"}</TableCell>
                 <TableCell className="text-gray-500">{m.user.email}</TableCell>
                 <TableCell>
                   {isManager && m.userId !== session.user.id ? (
-                    <RoleSelect
-                      orgId={orgId}
-                      userId={m.userId}
-                      currentRole={m.role}
-                    />
+                    <RoleSelect orgId={orgId} userId={m.userId} currentRole={m.role} />
                   ) : (
                     <Badge className={roleColors[m.role] ?? "bg-gray-100 text-gray-700"}>
                       {m.role}
@@ -110,7 +123,12 @@ export default async function MembersPage() {
                 {isManager && (
                   <TableCell className="text-right">
                     {m.userId !== session.user.id && (
-                      <RemoveMemberButton orgId={orgId} userId={m.userId} userName={m.user.name ?? m.user.email} />
+                      <MemberActionsCell
+                        orgId={orgId}
+                        userId={m.userId}
+                        userName={m.user.name ?? m.user.email}
+                        memberRole={m.role}
+                      />
                     )}
                   </TableCell>
                 )}
@@ -119,6 +137,80 @@ export default async function MembersPage() {
           </TableBody>
         </Table>
       </div>
+
+      {formerMembers.length > 0 && (
+        <details className="group">
+          <summary className="flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-gray-700 transition-colors cursor-pointer list-none">
+            <svg
+              className="h-4 w-4 transition-transform group-open:rotate-180"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+            Former members ({formerMembers.length})
+          </summary>
+          <div className="mt-3">
+            <div className="rounded-xl border border-gray-200 bg-gray-50 shadow-sm overflow-hidden opacity-75">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10"></TableHead>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Left on</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {formerMembers.map((m) => (
+                    <TableRow key={m.id} className="text-gray-400">
+                      <TableCell>
+                        <Avatar className="h-8 w-8 grayscale">
+                          <AvatarImage src={m.user.avatarUrl ?? undefined} alt={m.user.name ?? ""} />
+                          <AvatarFallback>
+                            {(m.user.name ?? m.user.email).charAt(0).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                      </TableCell>
+                      <TableCell className="font-medium text-gray-400">{m.user.name ?? "—"}</TableCell>
+                      <TableCell className="text-gray-400">{m.user.email}</TableCell>
+                      <TableCell>
+                        <Badge className="bg-gray-100 text-gray-400">{m.role}</Badge>
+                      </TableCell>
+                      <TableCell className="text-gray-400 text-sm">
+                        {m.leftAt ? new Date(m.leftAt).toLocaleDateString() : "—"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        </details>
+      )}
+
+      {isManager && (
+        <div className="space-y-3">
+          <h2 className="text-lg font-semibold text-gray-900">Pending Invitations</h2>
+          <PendingInvitesList
+            orgId={orgId}
+            invites={pendingInvites.map((i) => ({
+              id: i.id,
+              email: i.email,
+              role: i.role,
+              expiresAt: i.expiresAt.toISOString(),
+              createdAt: i.createdAt.toISOString(),
+              invitedBy: { name: i.invitedBy.name, email: i.invitedBy.email },
+            }))}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -173,6 +173,10 @@ export function MessagesTab({
         }),
       });
       if (!res.ok) throw new Error("Failed to send");
+      const newMessage: Message = await res.json();
+      setMessages((prev) =>
+        prev.some((m) => m.id === newMessage.id) ? prev : [...prev, newMessage]
+      );
       setInputValue("");
       setMentionQuery(null);
     } catch {

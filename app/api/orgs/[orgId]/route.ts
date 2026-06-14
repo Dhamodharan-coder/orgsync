@@ -36,12 +36,12 @@ export async function PATCH(
   const { orgId } = await params;
 
   const member = await getOrgMember(orgId, session.user.id);
-  if (!member || member.role !== "MANAGER") {
+  if (!member || (member.role !== "MANAGER" && member.role !== "OWNER")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const body = await request.json();
-  const { name, logoUrl, microsoftTenantId } = body;
+  const { name, logoUrl, microsoftTenantId, smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = body;
 
   const org = await prisma.organization.update({
     where: { id: orgId },
@@ -49,6 +49,11 @@ export async function PATCH(
       ...(name !== undefined && { name }),
       ...(logoUrl !== undefined && { logoUrl }),
       ...(microsoftTenantId !== undefined && { microsoftTenantId }),
+      ...(smtpHost !== undefined && { smtpHost }),
+      ...(smtpPort !== undefined && { smtpPort: Number(smtpPort) }),
+      ...(smtpUser !== undefined && { smtpUser }),
+      ...(smtpPass !== undefined && { smtpPass }),
+      ...(smtpFrom !== undefined && { smtpFrom }),
     },
   });
 
@@ -65,7 +70,7 @@ export async function DELETE(
   const { orgId } = await params;
 
   const member = await getOrgMember(orgId, session.user.id);
-  if (!member || member.role !== "MANAGER") {
+  if (!member || (member.role !== "MANAGER" && member.role !== "OWNER")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

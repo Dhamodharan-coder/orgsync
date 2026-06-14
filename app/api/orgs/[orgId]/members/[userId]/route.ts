@@ -14,18 +14,23 @@ export async function PATCH(
   const callerMember = await prisma.organizationMember.findUnique({
     where: { orgId_userId: { orgId, userId: session.user.id } },
   });
-  if (!callerMember || callerMember.role !== "MANAGER") {
+  if (!callerMember || !["OWNER", "MANAGER"].includes(callerMember.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const body = await request.json();
-  const { role } = body;
+  const { role, departmentId } = body;
 
-  if (!role) return NextResponse.json({ error: "role is required" }, { status: 400 });
+  if (!role && departmentId === undefined) {
+    return NextResponse.json({ error: "role or departmentId is required" }, { status: 400 });
+  }
 
   const member = await prisma.organizationMember.update({
     where: { orgId_userId: { orgId, userId } },
-    data: { role },
+    data: {
+      ...(role !== undefined && { role }),
+      ...(departmentId !== undefined && { departmentId: departmentId ?? null }),
+    },
     include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
   });
 
@@ -44,12 +49,13 @@ export async function DELETE(
   const callerMember = await prisma.organizationMember.findUnique({
     where: { orgId_userId: { orgId, userId: session.user.id } },
   });
-  if (!callerMember || callerMember.role !== "MANAGER") {
+  if (!callerMember || !["OWNER", "MANAGER"].includes(callerMember.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  await prisma.organizationMember.delete({
+  await prisma.organizationMember.update({
     where: { orgId_userId: { orgId, userId } },
+    data: { isActive: false, leftAt: new Date() },
   });
 
   return NextResponse.json({ success: true });

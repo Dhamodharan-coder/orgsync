@@ -34,7 +34,7 @@ export async function GET(
     take: limit,
   });
 
-  return NextResponse.json(messages.reverse());
+  return NextResponse.json({ messages: messages.reverse() });
 }
 
 export async function POST(

@@ -9,38 +9,103 @@ datasource db {
 // ─── Multi-tenancy ───────────────────────────────────────────────────────────
 
 model Organization {
-  id                String               @id @default(cuid())
+  id                String    @id @default(cuid())
   name              String
-  slug              String               @unique
+  slug              String    @unique
   logoUrl           String?
-  microsoftTenantId String?
-  plan              String               @default("free")
-  createdAt         DateTime             @default(now())
+  microsoftTenantId String?   @unique
+  plan              String    @default("free")
+  smtpHost          String?
+  smtpPort          Int?
+  smtpUser          String?
+  smtpPass          String?
+  smtpFrom          String?
+  createdAt         DateTime  @default(now())
 
-  members       OrganizationMember[]
-  groups        Group[]
-  sprintBoards  SprintBoard[]
-  taskBoards    TaskBoard[]
-  notifications Notification[]
+  members             OrganizationMember[]
+  departments         Department[]
+  groups              Group[]
+  sprintBoards        SprintBoard[]
+  taskBoards          TaskBoard[]
+  notifications       Notification[]
+  invites             Invite[]
+  permissionOverrides MemberPermissionOverride[]
 
   @@map("organizations")
 }
 
-model OrganizationMember {
-  id       String      @id @default(cuid())
-  orgId    String
-  userId   String
-  role     OrgRole     @default(MEMBER)
-  joinedAt DateTime    @default(now())
+model Department {
+  id          String   @id @default(cuid())
+  orgId       String
+  name        String
+  description String?
+  managerId   String?
+  createdAt   DateTime @default(now())
 
-  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org     Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  manager User?                @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  groups  Group[]
+  members OrganizationMember[]
+
+  @@map("departments")
+}
+
+model OrganizationMember {
+  id           String    @id @default(cuid())
+  orgId        String
+  userId       String
+  role         OrgRole   @default(MEMBER)
+  departmentId String?
+  isActive     Boolean   @default(true)
+  joinedAt     DateTime  @default(now())
+  leftAt       DateTime?
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
   @@unique([orgId, userId])
   @@map("organization_members")
 }
 
+model Invite {
+  id           String    @id @default(cuid())
+  orgId        String
+  email        String
+  role         OrgRole   @default(MEMBER)
+  departmentId String?
+  token        String    @unique @default(cuid())
+  invitedById  String
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedBy User         @relation("SentInvites", fields: [invitedById], references: [id])
+
+  @@map("invites")
+}
+
+model MemberPermissionOverride {
+  id          String    @id @default(cuid())
+  orgId       String
+  userId      String
+  permission  String
+  granted     Boolean   @default(true)
+  grantedById String
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user      User         @relation("PermissionOverrides", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User         @relation("GrantedOverrides", fields: [grantedById], references: [id])
+
+  @@unique([orgId, userId, permission])
+  @@map("member_permission_overrides")
+}
+
 enum OrgRole {
+  OWNER
   MANAGER
   TL
   MEMBER
@@ -49,22 +114,28 @@ enum OrgRole {
 // ─── Users ───────────────────────────────────────────────────────────────────
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String?
-  avatarUrl    String?
-  microsoftId  String?  @unique
-  passwordHash String?
-  createdAt    DateTime @default(now())
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  avatarUrl     String?
+  microsoftId   String?  @unique
+  passwordHash  String?
+  isSuperAdmin  Boolean  @default(false)
+  canCreateOrg  Boolean  @default(false)
+  createdAt     DateTime @default(now())
 
-  orgs          OrganizationMember[]
-  groupMembers  GroupMember[]
-  sentMessages  GroupMessage[]
-  assignedBugs  BugTask[]
-  assignedTasks Task[]
-  notifications Notification[]
-  accounts      Account[]
-  sessions      Session[]
+  orgs                OrganizationMember[]
+  groupMembers        GroupMember[]
+  sentMessages        GroupMessage[]
+  assignedBugs        BugTask[]
+  assignedTasks       Task[]
+  notifications       Notification[]
+  accounts            Account[]
+  sessions            Session[]
+  sentInvites         Invite[]                   @relation("SentInvites")
+  permissionOverrides MemberPermissionOverride[] @relation("PermissionOverrides")
+  grantedOverrides    MemberPermissionOverride[] @relation("GrantedOverrides")
+  managedDepartments  Department[]               @relation("DepartmentManager")
 
   @@map("users")
 }
@@ -114,12 +185,14 @@ model VerificationToken {
 model Group {
   id              String   @id @default(cuid())
   orgId           String
+  departmentId    String?
   name            String
   description     String?
   createdByUserId String
   createdAt       DateTime @default(now())
 
   org          Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  department   Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   members      GroupMember[]
   repos        GroupRepo[]
   messages     GroupMessage[]
@@ -276,12 +349,12 @@ enum TaskStatus {
 }
 
 model TaskDoubt {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   taskBoardId String
   sNo         Int
   doubt       String
   answer      String?
-  createdAt   DateTime  @default(now())
+  createdAt   DateTime @default(now())
 
   taskBoard TaskBoard @relation(fields: [taskBoardId], references: [id], onDelete: Cascade)
 

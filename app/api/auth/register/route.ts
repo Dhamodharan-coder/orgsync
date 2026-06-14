@@ -54,15 +54,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    // Create user
+    // First user on the platform becomes SuperAdmin and can create orgs
+    const userCount = await prisma.user.count();
+    const isFirstUser = userCount === 0;
+
     await prisma.user.create({
       data: {
         name: name.trim(),
         email: emailLower,
         passwordHash: hashedPassword,
+        isSuperAdmin: isFirstUser,
+        canCreateOrg: isFirstUser,
       },
     });
 

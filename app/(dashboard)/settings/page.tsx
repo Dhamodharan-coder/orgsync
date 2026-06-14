@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { OrgSettingsForm } from "@/components/settings/OrgSettingsForm";
 import { DangerZone } from "@/components/settings/DangerZone";
+import { SmtpSettingsForm } from "@/components/settings/SmtpSettingsForm";
+import { MicrosoftSyncButton } from "@/components/settings/MicrosoftSyncButton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,7 +29,7 @@ export default async function SettingsPage() {
   }
 
   const { org, role } = orgMember;
-  const isManager = role === "MANAGER";
+  const isManager = role === "MANAGER" || role === "OWNER";
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -40,16 +42,32 @@ export default async function SettingsPage() {
         <TabsList>
           <TabsTrigger value="org">Organization</TabsTrigger>
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
+          {isManager && <TabsTrigger value="smtp">SMTP</TabsTrigger>}
           {isManager && <TabsTrigger value="danger">Danger Zone</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="org">
-          <OrgSettingsForm
-            orgId={org.id}
-            orgName={org.name}
-            logoUrl={org.logoUrl ?? ""}
-            canEdit={isManager}
-          />
+          <div className="space-y-4">
+            <OrgSettingsForm
+              orgId={org.id}
+              orgName={org.name}
+              logoUrl={org.logoUrl ?? ""}
+              canEdit={isManager}
+            />
+            {org.microsoftTenantId && isManager && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Azure AD Sync</CardTitle>
+                  <CardDescription>
+                    Synchronize users and groups from Microsoft Entra ID.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <MicrosoftSyncButton />
+                </CardContent>
+              </Card>
+            )}
+          </div>
         </TabsContent>
 
         <TabsContent value="integrations">
@@ -83,26 +101,23 @@ export default async function SettingsPage() {
                 </div>
               </CardContent>
             </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">SMTP (Email)</CardTitle>
-                <CardDescription>
-                  Configure outbound email for notifications.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-gray-500">
-                  SMTP configuration is managed via environment variables:{" "}
-                  <code className="bg-gray-100 px-1 rounded text-xs">SMTP_HOST</code>,{" "}
-                  <code className="bg-gray-100 px-1 rounded text-xs">SMTP_PORT</code>,{" "}
-                  <code className="bg-gray-100 px-1 rounded text-xs">SMTP_USER</code>,{" "}
-                  <code className="bg-gray-100 px-1 rounded text-xs">SMTP_PASS</code>.
-                </p>
-              </CardContent>
-            </Card>
           </div>
         </TabsContent>
+
+        {isManager && (
+          <TabsContent value="smtp">
+            <SmtpSettingsForm
+              orgId={org.id}
+              initialConfig={{
+                smtpHost: org.smtpHost,
+                smtpPort: org.smtpPort,
+                smtpUser: org.smtpUser,
+                smtpFrom: org.smtpFrom,
+                smtpConfigured: !!(org.smtpHost && org.smtpUser && org.smtpPass),
+              }}
+            />
+          </TabsContent>
+        )}
 
         {isManager && (
           <TabsContent value="danger">

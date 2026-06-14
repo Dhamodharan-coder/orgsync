@@ -31,16 +31,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Slug already taken" }, { status: 409 });
   }
 
-  const org = await prisma.organization.create({
-    data: {
-      name,
-      slug,
-      members: {
-        create: { userId: session.user.id, role: "MANAGER" },
+  const [org] = await prisma.$transaction([
+    prisma.organization.create({
+      data: {
+        name,
+        slug,
+        members: {
+          create: { userId: session.user.id, role: "OWNER" },
+        },
       },
-    },
-    include: { members: true },
-  });
+    }),
+    prisma.user.update({
+      where: { id: session.user.id },
+      data: { canCreateOrg: true },
+    }),
+  ]);
 
   return NextResponse.json(org, { status: 201 });
 }

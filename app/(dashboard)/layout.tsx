@@ -39,7 +39,11 @@ export default async function DashboardLayout({
     orderBy: { joinedAt: "asc" },
   });
 
-  const currentOrg = orgMember?.org ?? null;
+  if (!orgMember) {
+    redirect("/onboarding");
+  }
+
+  const currentOrg = orgMember.org;
 
   // Fetch all orgs for the switcher
   const allOrgs = await prisma.organizationMember.findMany({
